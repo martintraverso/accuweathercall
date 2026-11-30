@@ -1,0 +1,38 @@
+{
+  "Headline": {
+    "EffectiveDate": "2026-11-30T13:00:00-03:00",
+    "EffectiveEpochDate": 1796054400,
+    "Severity": 5,
+    "Text": "Chaparrones esta tarde",
+    "Category": "rain",
+    "EndDate": "2026-11-30T19:00:00-03:00",
+    "EndEpochDate": 1796076000,
+    "MobileLink": "http://www.accuweather.com/es/uy/montevideo/349269/daily-weather-forecast/349269?lang=es-es",
+    "Link": "http://www.accuweather.com/es/uy/montevideo/349269/daily-weather-forecast/349269?lang=es-es"
+  },
+  "DailyForecasts": [
+    {
+      "Date": "2026-11-30T07:00:00-03:00",
+      "EpochDate": 1796032800,
+      "Temperature": {
+        "Minimum": { "Value": 15.2, "Unit": "C", "UnitType": 17 },
+        "Maximum": { "Value": 24.0, "Unit": "C", "UnitType": 17 }
+      },
+      "Day": {
+        "Icon": 13,
+        "IconPhrase": "Nublado con chubascos",
+        "HasPrecipitation": true,
+        "PrecipitationType": "Rain",
+        "PrecipitationIntensity": "Light"
+      },
+      "Night": {
+        "Icon": 34,
+        "IconPhrase": "Mayormente despejado",
+        "HasPrecipitation": false
+      },
+      "Sources": ["AccuWeather"],
+      "MobileLink": "http://www.accuweather.com/es/uy/montevideo/349269/daily-weather-forecast/349269?day=1&lang=es-es",
+      "Link": "http://www.accuweather.com/es/uy/montevideo/349269/daily-weather-forecast/349269?day=1&lang=es-es"
+    }
+  ]
+}
