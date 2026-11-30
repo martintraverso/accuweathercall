@@ -1,0 +1,4 @@
+[ { "Key": "349269", "LocalizedName": "Montevideo", "EnglishName": "Montevideo",
+    "Country": { "ID": "UY", "LocalizedName": "Uruguay", "EnglishName": "Uruguay" },
+    "WeatherText": "Sunny", "WeatherIcon": 1, "IsDayTime": true,
+    "Temperature": { "Metric": { "Value": 25.0, "Unit": "C", "UnitType": 17 }, "Imperial": { "Value": 77.0, "Unit": "F", "UnitType": 18 } } } ]

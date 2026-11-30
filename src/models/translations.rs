@@ -28,6 +28,7 @@ pub struct Language {
     #[serde(rename = "ID")]
     pub id: Option<i32>,
     pub language_code: Option<String>,
+    #[serde(rename = "ISOCode")]
     pub iso_code: Option<String>,
     pub localized_name: Option<String>,
     pub name: Option<String>,

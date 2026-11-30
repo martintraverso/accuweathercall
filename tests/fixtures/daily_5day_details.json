@@ -1,0 +1,18 @@
+{
+  "Headline": { "Text": "Pleasant this weekend", "Severity": 7 },
+  "DailyForecasts": [ {
+    "Date": "2026-11-30T07:00:00-03:00", "EpochDate": 1796032800,
+    "Sun": { "Rise": "2026-11-30T05:40:00-03:00", "EpochRise": 1796028000, "Set": "2026-11-30T19:50:00-03:00", "EpochSet": 1796079000 },
+    "Moon": { "Rise": null, "Set": null, "Phase": "WaxingGibbous", "Age": 10 },
+    "Temperature": { "Minimum": { "Value": 15.0, "Unit": "C", "UnitType": 17 }, "Maximum": { "Value": 26.0, "Unit": "C", "UnitType": 17 } },
+    "RealFeelTemperature": { "Minimum": { "Value": 14.0, "Unit": "C", "UnitType": 17, "Phrase": "Cool" }, "Maximum": { "Value": 28.0, "Unit": "C", "UnitType": 17, "Phrase": "Pleasant" } },
+    "HoursOfSun": 11.2,
+    "AirAndPollen": [ { "Name": "UVIndex", "Value": 9, "Category": "Very High", "CategoryValue": 4 } ],
+    "Day": { "Icon": 3, "IconPhrase": "Partly sunny", "HasPrecipitation": false, "ShortPhrase": "Partly sunny",
+      "PrecipitationProbability": 5, "ThunderstormProbability": 0, "RainProbability": 5,
+      "Wind": { "Speed": { "Value": 15.0, "Unit": "km/h", "UnitType": 7 }, "Direction": { "Degrees": 100, "Localized": "E", "English": "E" } },
+      "TotalLiquid": { "Value": 0.0, "Unit": "mm", "UnitType": 3 }, "CloudCover": 40, "Evapotranspiration": { "Value": 4.1, "Unit": "mm", "UnitType": 3 } },
+    "Night": { "Icon": 35, "IconPhrase": "Partly cloudy", "HasPrecipitation": false },
+    "Sources": ["AccuWeather"], "MobileLink": "m", "Link": "l"
+  } ]
+}

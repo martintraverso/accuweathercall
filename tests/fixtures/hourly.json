@@ -1,0 +1,6 @@
+[ { "DateTime": "2026-11-30T13:00:00-03:00", "EpochDateTime": 1796054400, "WeatherIcon": 3,
+    "IconPhrase": "Partly sunny", "HasPrecipitation": false, "IsDaylight": true,
+    "Temperature": { "Value": 24.0, "Unit": "C", "UnitType": 17 },
+    "PrecipitationProbability": 10,
+    "Wind": { "Speed": { "Value": 13.0, "Unit": "km/h", "UnitType": 7 }, "Direction": { "Degrees": 95, "Localized": "E", "English": "E" } },
+    "MobileLink": "m", "Link": "l" } ]
