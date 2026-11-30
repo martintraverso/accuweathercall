@@ -1,0 +1,3 @@
+[ { "year": 2026, "basinId": "AL", "depressionNumber": 9, "name": "Ida", "isActive": true, "isSubtropical": false,
+    "isRetired": false, "govId": 9, "accuId": 900000, "atcfId": "AL092026", "hurdatId": null, "eventKey": "AL092026",
+    "links": [] } ]

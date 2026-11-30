@@ -1,0 +1,18 @@
+[ {
+  "CountryCode": "US", "AlertID": 123456,
+  "Description": { "Localized": "Flood Warning", "English": "Flood Warning" },
+  "Category": "FLOOD", "Priority": 2, "Type": "Flood Warning", "TypeID": "FLW", "Class": null, "Level": null,
+  "AlarmLevel": "Red",
+  "Color": { "Name": "Lime", "Red": 0, "Green": 255, "Blue": 0, "Hex": "#00FF00" },
+  "Source": "U.S. National Weather Service", "SourceId": 2,
+  "Disclaimer": "Alert information provided by the U.S. National Weather Service.",
+  "HaveReadyStatements": true,
+  "Area": [ {
+    "Name": "Kings County", "IssuedTime": "2026-11-30T10:00:00-05:00", "EpochIssuedTime": 1796050800,
+    "StartTime": "2026-11-30T10:00:00-05:00", "EpochStartTime": 1796050800,
+    "EndTime": "2026-12-01T10:00:00-05:00", "EpochEndTime": 1796137200,
+    "LastAction": { "Localized": "New", "English": "New" },
+    "Text": "...FLOOD WARNING IN EFFECT...", "LanguageCode": "en-us", "Summary": "Flood Warning until Tue 10:00 AM EST."
+  } ],
+  "MobileLink": "http://www.accuweather.com/m", "Link": "http://www.accuweather.com/alert"
+} ]

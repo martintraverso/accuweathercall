@@ -1,0 +1,3 @@
+[ { "basin": "AL", "status": "Hurricane - Category 1",
+    "sustainedWinds": { "minimum": { "metric": { "value": 119, "unit": "km/h", "unitType": 7 }, "imperial": { "value": 74, "unit": "mi/h", "unitType": 9 } },
+                        "maximum": { "metric": { "value": 153, "unit": "km/h", "unitType": 7 }, "imperial": { "value": 95, "unit": "mi/h", "unitType": 9 } } } } ]

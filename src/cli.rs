@@ -5,7 +5,10 @@ use std::path::PathBuf;
 
 use clima::api::locations::{GeoKind, SearchKind};
 use clima::client::{AuthScheme, DEFAULT_BASE_URL};
-use clima::params::{AlarmDays, Days, Hours, IndexDays, IndexHours, LatLon, TopCities};
+use clima::params::{
+    AlarmDays, Basin, Days, Hours, IndexDays, IndexHours, LatLon, LightningInterval, MapSize,
+    StrikeType, TopCities,
+};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -111,6 +114,29 @@ pub enum Command {
     #[command(subcommand)]
     Minutecast(MinutecastCmd),
 
+    /// Government-issued severe weather alerts for a location.
+    Alerts {
+        location_key: String,
+        #[arg(long)]
+        details: bool,
+    },
+
+    /// Radar and satellite image URLs for a location.
+    Imagery {
+        location_key: String,
+        /// 480x480, 640x480 or 1024x1024.
+        #[arg(long, default_value = "640x480")]
+        size: MapSize,
+    },
+
+    /// Tropical cyclones (government data).
+    #[command(subcommand)]
+    Tropical(TropicalCmd),
+
+    /// Lightning forecasts and strikes (North America).
+    #[command(subcommand)]
+    Lightning(LightningCmd),
+
     /// Translations of AccuWeather phrases.
     #[command(subcommand)]
     Translations(TranslationsCmd),
@@ -137,6 +163,124 @@ pub enum ForecastCmd {
         hours: Hours,
         #[arg(long)]
         details: bool,
+    },
+}
+
+#[derive(Debug, Args)]
+pub struct StormArgs {
+    pub year: i32,
+    /// AL, CP, EP, NI, NP, SI or SP.
+    pub basin: Basin,
+    /// Government ID (depression number).
+    pub gov_id: i32,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum TropicalCmd {
+    /// Active storms, optionally in one basin, or one storm with --gov-id.
+    Active {
+        #[arg(long)]
+        basin: Option<Basin>,
+        #[arg(long, requires = "basin")]
+        gov_id: Option<i32>,
+    },
+    /// Storms of a year, optionally in one basin, or one storm with --gov-id.
+    Storms {
+        year: i32,
+        #[arg(long)]
+        basin: Option<Basin>,
+        #[arg(long, requires = "basin")]
+        gov_id: Option<i32>,
+        #[arg(long)]
+        details: bool,
+    },
+    /// Storm status categories and their wind ranges.
+    Statuses {
+        #[arg(long)]
+        basin: Option<Basin>,
+        #[arg(long)]
+        details: bool,
+    },
+    /// Positions of a storm (or only the current one with --current).
+    Positions {
+        #[command(flatten)]
+        storm: StormArgs,
+        #[arg(long)]
+        current: bool,
+        #[arg(long)]
+        details: bool,
+        /// Leave out nearby landmark references (included by default).
+        #[arg(long)]
+        no_landmarks: bool,
+        #[arg(long)]
+        radii_geometry: bool,
+    },
+    /// Forecast positions of a storm.
+    Forecasts {
+        #[command(flatten)]
+        storm: StormArgs,
+        #[arg(long)]
+        details: bool,
+        #[arg(long)]
+        window_geometry: bool,
+        #[arg(long)]
+        radii_geometry: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum LightningCmd {
+    /// Lightning probability for the next 2 hours (lat 20 to 55, lon -130 to -60).
+    Forecast {
+        #[arg(allow_hyphen_values = true)]
+        at: LatLon,
+    },
+    /// Recent strikes within a radius.
+    Recent {
+        #[arg(allow_hyphen_values = true)]
+        at: LatLon,
+        /// Minutes: 5, 15, 30, 60 or 120.
+        #[arg(long, default_value = "15")]
+        interval: LightningInterval,
+        /// Miles, 1 to 60.
+        #[arg(long, default_value_t = 5)]
+        radius: u32,
+    },
+    /// Recent strikes in a box.
+    Bbox {
+        /// North-west corner, lat,lon.
+        #[arg(long, allow_hyphen_values = true)]
+        upper_left: LatLon,
+        /// South-east corner, lat,lon.
+        #[arg(long, allow_hyphen_values = true)]
+        lower_right: LatLon,
+        #[arg(long, default_value = "15")]
+        interval: LightningInterval,
+        /// Page of 5000 strikes (0 is the first).
+        #[arg(long)]
+        page: Option<u32>,
+    },
+    /// Strikes in a 24-hour period from --start, within a radius.
+    Historical {
+        #[arg(allow_hyphen_values = true)]
+        at: LatLon,
+        /// ISO 8601 with offset, e.g. 2024-08-25T00:00:00+00:00.
+        #[arg(long)]
+        start: String,
+        /// Miles, 1 to 60.
+        #[arg(long, default_value_t = 5)]
+        radius: u32,
+        /// ic (in-cloud) or cg (cloud-to-ground).
+        #[arg(long)]
+        strike_type: Option<StrikeType>,
+        #[arg(long)]
+        details: bool,
+        /// Page of 5000 strikes (0 is the first).
+        #[arg(long, default_value_t = 0, conflicts_with = "all_pages")]
+        page: u32,
+        /// Fetch every page.
+        #[arg(long)]
+        all_pages: bool,
     },
 }
 
