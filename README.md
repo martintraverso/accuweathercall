@@ -272,6 +272,9 @@ docs/                # plan and acceptance criteria
 
 ## Tests
 
+CI (`.github/workflows/ci.yml`) runs `fmt`, `clippy` and the tests on every pull request and on
+pushes to `main`. To run them locally:
+
 ```sh
 cargo test                                   # unit and mock-server tests
 cargo fmt --check && cargo clippy --all-targets -- -D warnings
