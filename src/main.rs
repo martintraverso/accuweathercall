@@ -1,241 +1,351 @@
-use serde::{Serialize, Deserialize};
-use chrono::{DateTime, Utc};
-use std::{
-    env,
-    fs::File,
-    io::{self, ErrorKind},
-    path::{Path},
-    string::String
-};
+mod cli;
 
-#[derive(Debug, Serialize, Deserialize)]
-struct City {
-    name : String,
-    code: String
-}
+use clap::Parser;
+use serde::Serialize;
+use std::io::{self, Write};
+use std::process::ExitCode;
 
-#[derive(Debug, Serialize, Deserialize)]
-struct Country {
-    name : String,
-    flag: String,
-    cities: Vec<City>
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct Weather {
-    #[serde(rename = "Headline")]
-    headline: Headline,
-    #[serde(rename = "DailyForecasts")]
-    daily_forecasts: Vec<DailyForecasts>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct Headline {
-    #[serde(rename = "Text")]
-    text: String
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct DailyForecasts {
-    #[serde(rename = "Date")]
-    date: String,
-    #[serde(rename = "Day")]
-    day: Day,
-    #[serde(rename = "Night")]
-    night: Day,
-    #[serde(rename = "Temperature")]
-    temperature : Temperature,
-    #[serde(rename = "Link")]
-    link: String
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct Day {
-    #[serde(rename = "Icon")]
-    icon: i32,
-    #[serde(rename = "IconPhrase")]
-    icon_phrase : String
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct Temperature {
-    #[serde(rename = "Minimum")]
-    minimum: TemperatureValue,
-    #[serde(rename = "Maximum")]
-    maximum: TemperatureValue
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct TemperatureValue {
-    #[serde(rename = "Value")]
-    value: f32,
-    #[serde(rename = "Unit")]
-    unit: String,
-    #[serde(rename = "UnitType")]
-    unit_type: u32,
-}
+use cli::*;
+use clima::api::indices::{IndexRange, IndexSelector};
+use clima::api::locations::{GeoKind, Scope, SearchOptions};
+use clima::models::{Location, LocationBase};
+use clima::output::to_pretty_json;
+use clima::report::{self, ReportOptions};
+use clima::{AccuWeatherClient, Cache, Result};
 
 #[tokio::main]
-async fn main() {
-    let args: Vec<String> = env::args().collect();
+async fn main() -> ExitCode {
+    let cli = Cli::parse();
+    match run(cli).await {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
 
-    let key = &args[1];
-    let path = &args[2];
+fn build_client(g: &GlobalOpts, default_language: &str, metric: bool) -> Result<AccuWeatherClient> {
+    AccuWeatherClient::builder()
+        .api_key(g.api_key.clone().unwrap_or_default())
+        .base_url(&g.base_url)
+        .auth_scheme(g.auth_scheme)
+        .language(g.language.as_deref().unwrap_or(default_language))
+        .metric(metric)
+        .cache((!g.no_cache).then(|| Cache::new(&g.cache_dir)))
+        .build()
+}
 
-    let countries: Result<Vec<Country>, io::Error> = get_list(&path);
+fn print_json<T: Serialize>(value: &T) -> Result<()> {
+    let text = to_pretty_json(value).map_err(io::Error::other)?;
+    writeln!(io::stdout().lock(), "{text}")?;
+    Ok(())
+}
 
-    let now: DateTime<Utc> = Utc::now();
+/// One row per location: key, name, admin area, country. Used to fill in cities files.
+trait LocationRow {
+    fn row(&self) -> [String; 4];
+}
 
-    for country in countries.unwrap() {
-        println!("{} {}", country.name, country.flag);
-        for city in country.cities {
-            println!("{}", city.name);
+fn name(n: &Option<String>) -> String {
+    n.clone().unwrap_or_default()
+}
 
-            // This can not be ok. 
-            // @todo investigate how format! can do the work here.
-            let mut path = "share/".to_owned();
-            path.push_str(&now.format("%Y").to_string());
-            path.push_str("/");
-            path.push_str(&now.format("%m").to_string());
-            path.push_str("/");
-            path.push_str(&now.format("%d").to_string());
-            path.push_str("/");
-            path.push_str(&city.code);
-            path.push_str(".json");
-            
-            if  Path::new(&path).exists() {
-                let file = File::open(path).expect("File should be readable.");
-                let w: Weather = serde_json::from_reader(file).expect("Bad format of file.");
-                print_the_weather(&w);
-            } else {                
-                if let Ok(w) = call_api(&city.code, &key).await {
-                    print_the_weather(&w);
-                    let destination = std::path::Path::new(&path);
-                    let prefix = destination.parent().unwrap();
-                    std::fs::create_dir_all(prefix).unwrap();
-                    std::fs::write(
-                        path.to_string(),
-                        serde_json::to_string_pretty(&w).expect("msg"),
-                    ).unwrap();
-                } else {
-                    println!("Something happend when calling API, Possible due to bad credentials.");
+impl LocationRow for Location {
+    fn row(&self) -> [String; 4] {
+        [
+            self.key.clone(),
+            name(&self.localized_name),
+            self.administrative_area
+                .as_ref()
+                .map(|a| name(&a.localized_name))
+                .unwrap_or_default(),
+            self.country
+                .as_ref()
+                .map(|c| name(&c.localized_name))
+                .unwrap_or_default(),
+        ]
+    }
+}
+
+impl LocationRow for LocationBase {
+    fn row(&self) -> [String; 4] {
+        [
+            self.key.clone(),
+            name(&self.localized_name),
+            self.administrative_area
+                .as_ref()
+                .map(|a| name(&a.localized_name))
+                .unwrap_or_default(),
+            self.country
+                .as_ref()
+                .map(|c| name(&c.localized_name))
+                .unwrap_or_default(),
+        ]
+    }
+}
+
+fn print_locations<T: LocationRow + Serialize>(items: &[T], json: bool) -> Result<()> {
+    if json {
+        return print_json(&items);
+    }
+    let mut out = io::stdout().lock();
+    if items.is_empty() {
+        writeln!(out, "No locations found.")?;
+        return Ok(());
+    }
+    let rows: Vec<[String; 4]> = items.iter().map(LocationRow::row).collect();
+    let header = ["KEY", "NAME", "ADMIN AREA", "COUNTRY"];
+    let width = |i: usize| {
+        rows.iter()
+            .map(|r| r[i].chars().count())
+            .chain([header[i].len()])
+            .max()
+            .unwrap_or(0)
+    };
+    let (w0, w1, w2) = (width(0), width(1), width(2));
+    writeln!(
+        out,
+        "{:w0$}  {:w1$}  {:w2$}  {}",
+        header[0], header[1], header[2], header[3]
+    )?;
+    for r in rows {
+        writeln!(out, "{:w0$}  {:w1$}  {:w2$}  {}", r[0], r[1], r[2], r[3])?;
+    }
+    Ok(())
+}
+
+fn scope(s: ScopeArgs) -> Scope {
+    Scope {
+        country_code: s.country,
+        admin_code: s.admin,
+    }
+}
+
+fn selector(s: &IndexSelectArgs) -> IndexSelector {
+    match (s.group, s.index) {
+        (Some(g), _) => IndexSelector::Group(g),
+        (None, Some(i)) => IndexSelector::Index(i),
+        (None, None) => IndexSelector::All,
+    }
+}
+
+async fn run(cli: Cli) -> Result<ExitCode> {
+    let g = &cli.global;
+    let default_lang = clima::client::DEFAULT_LANGUAGE;
+    match cli.command {
+        Command::Cache(CacheCmd::Clear) => {
+            let removed = Cache::new(&g.cache_dir).clear()?;
+            println!(
+                "Removed {removed} cache entries from {}",
+                g.cache_dir.display()
+            );
+        }
+
+        Command::Report { cities, legacy_dir } => {
+            let countries = report::load_cities(&cities)?;
+            let client = build_client(g, "es-es", true)?;
+            let opts = ReportOptions {
+                legacy_cache_root: (!g.no_cache).then_some(legacy_dir),
+                date: chrono::Utc::now(),
+            };
+            if g.json {
+                let mut all = Vec::new();
+                for city in countries.iter().flat_map(|c| &c.cities) {
+                    all.push(report::fetch_city(&client, &city.code, &opts).await?);
+                }
+                print_json(&all)?;
+            } else {
+                let summary =
+                    report::run(&client, &countries, &opts, &mut io::stdout().lock()).await?;
+                if summary.failed > 0 {
+                    eprintln!("{} of {} cities failed", summary.failed, summary.cities);
+                    return Ok(ExitCode::FAILURE);
                 }
             }
         }
-        println!();
+
+        Command::Locations(cmd) => {
+            let client = build_client(g, default_lang, g.metric)?;
+            let l = client.locations();
+            match cmd {
+                LocationsCmd::Search {
+                    query,
+                    kind,
+                    scope: s,
+                    details,
+                    offset,
+                    alias,
+                    poi_type,
+                } => {
+                    let opts = SearchOptions {
+                        details,
+                        offset,
+                        alias,
+                        poi_type,
+                    };
+                    print_locations(&l.search(kind, &query, &scope(s), &opts).await?, g.json)?
+                }
+                LocationsCmd::Autocomplete {
+                    query,
+                    kind,
+                    country,
+                } => print_locations(
+                    &l.autocomplete(kind, &query, country.as_deref()).await?,
+                    g.json,
+                )?,
+                LocationsCmd::Geo {
+                    at,
+                    kind,
+                    details,
+                    top_level,
+                } => match kind {
+                    GeoKind::Any => {
+                        print_locations(&l.geoposition(at, details, top_level).await?, g.json)?
+                    }
+                    GeoKind::Cities => print_locations(
+                        &[l.city_by_geoposition(at, details, top_level).await?],
+                        g.json,
+                    )?,
+                    GeoKind::Poi => print_locations(
+                        &[l.poi_by_geoposition(at, details, top_level).await?],
+                        g.json,
+                    )?,
+                },
+                LocationsCmd::Ip { ip, details } => {
+                    print_locations(&[l.by_ip(&ip, details).await?], g.json)?
+                }
+                LocationsCmd::Get {
+                    location_key,
+                    details,
+                } => print_json(&l.get(&location_key, details).await?)?,
+                LocationsCmd::Neighbors {
+                    location_key,
+                    details,
+                } => print_locations(&l.neighbors(&location_key, details).await?, g.json)?,
+                LocationsCmd::Translate { query, scope: s } => print_locations(
+                    &l.translate(&query, &scope(s), &SearchOptions::default())
+                        .await?,
+                    g.json,
+                )?,
+                LocationsCmd::Regions => print_json(&l.regions().await?)?,
+                LocationsCmd::Countries { region } => {
+                    print_json(&l.countries(region.as_deref()).await?)?
+                }
+                LocationsCmd::Country { region, country } => {
+                    print_json(&l.country(&region, &country).await?)?
+                }
+                LocationsCmd::Adminareas { country, offset } => {
+                    print_json(&l.admin_areas(country.as_deref(), offset).await?)?
+                }
+                LocationsCmd::Topcities {
+                    count,
+                    region,
+                    details,
+                } => match region {
+                    Some(r) => {
+                        print_locations(&l.top_cities_by_region(&r, details).await?, g.json)?
+                    }
+                    None => print_locations(&l.top_cities(count, details).await?, g.json)?,
+                },
+            }
+        }
+
+        Command::Current(cmd) => {
+            let client = build_client(g, default_lang, g.metric)?;
+            let c = client.current();
+            match cmd {
+                CurrentCmd::Get {
+                    location_key,
+                    details,
+                    photos,
+                } => print_json(&c.get(&location_key, details, photos).await?)?,
+                CurrentCmd::Historical {
+                    location_key,
+                    last_24h,
+                    details,
+                } => print_json(&c.historical(&location_key, last_24h, details).await?)?,
+                CurrentCmd::Topcities { count } => print_json(&c.top_cities(count).await?)?,
+            }
+        }
+
+        Command::Forecast(cmd) => {
+            let client = build_client(g, default_lang, g.metric)?;
+            let f = client.forecasts();
+            match cmd {
+                ForecastCmd::Daily {
+                    location_key,
+                    days,
+                    details,
+                } => print_json(&f.daily(&location_key, days, details).await?)?,
+                ForecastCmd::Hourly {
+                    location_key,
+                    hours,
+                    details,
+                } => print_json(&f.hourly(&location_key, hours, details).await?)?,
+            }
+        }
+
+        Command::Indices(cmd) => {
+            let client = build_client(g, default_lang, g.metric)?;
+            let i = client.indices();
+            match cmd {
+                IndicesCmd::Daily {
+                    location_key,
+                    days,
+                    select,
+                } => print_json(
+                    &i.for_location(
+                        &location_key,
+                        IndexRange::Daily(days),
+                        selector(&select),
+                        select.details,
+                    )
+                    .await?,
+                )?,
+                IndicesCmd::Hourly {
+                    location_key,
+                    hours,
+                    select,
+                } => print_json(
+                    &i.for_location(
+                        &location_key,
+                        IndexRange::Hourly(hours),
+                        selector(&select),
+                        select.details,
+                    )
+                    .await?,
+                )?,
+                IndicesCmd::Meta(IndicesMetaCmd::Daily { index: None }) => {
+                    print_json(&i.daily_metadata().await?)?
+                }
+                IndicesCmd::Meta(IndicesMetaCmd::Daily { index: Some(id) }) => {
+                    print_json(&i.daily_index_metadata(id).await?)?
+                }
+                IndicesCmd::Meta(IndicesMetaCmd::Hourly { index: None }) => {
+                    print_json(&i.hourly_metadata().await?)?
+                }
+                IndicesCmd::Meta(IndicesMetaCmd::Hourly { index: Some(id) }) => {
+                    print_json(&i.hourly_index_metadata(id).await?)?
+                }
+                IndicesCmd::Meta(IndicesMetaCmd::Groups { group: None }) => {
+                    print_json(&i.groups().await?)?
+                }
+                IndicesCmd::Meta(IndicesMetaCmd::Groups { group: Some(id) }) => {
+                    print_json(&i.group(id).await?)?
+                }
+            }
+        }
+
+        Command::Translations(cmd) => {
+            let client = build_client(g, default_lang, g.metric)?;
+            let t = client.translations();
+            match cmd {
+                TranslationsCmd::Groups => print_json(&t.groups().await?)?,
+                TranslationsCmd::Group { group_id } => print_json(&t.group(group_id).await?)?,
+                TranslationsCmd::Languages => print_json(&t.languages().await?)?,
+            }
+        }
     }
-}
-
-fn print_the_weather(w: &Weather) {
-    println!("{}", w.headline.text);
-    println!("Máxima: {} C| Mínima: {} C",w.daily_forecasts[0].temperature.maximum.value, w.daily_forecasts[0].temperature.minimum.value);
-    println!("Día {} ({}) | Noche {} ({})",
-        convert_icon(w.daily_forecasts[0].day.icon),
-        w.daily_forecasts[0].day.icon_phrase,
-        convert_icon(w.daily_forecasts[0].night.icon),
-            w.daily_forecasts[0].night.icon_phrase,
-    );
-    println!("Más información: {}", w.daily_forecasts[0].link);
-    println!("***************************");
-}
-
-// Get all the city and countrie data outside of the program
-fn get_list(path: &String) -> Result<Vec<Country>, io::Error> {
-
-    let real_path = Path::new(path);
-
-    if !real_path.is_file() {
-        let not_a_file_error = io::Error::new(
-            ErrorKind::InvalidInput,
-            format!("Not a file: {}", real_path.display()),
-        );
-        return Err(not_a_file_error);
-    }
-
-    let file = File::open(path).expect("File should be readable.");
-    let json: Vec<Country> = serde_json::from_reader(file).expect("Bad format of file.");
-    Ok(json)
-}
-
-// This is the call to the api.
-async fn call_api(code:&String, api_key:&String) -> Result<Weather, reqwest::Error> {
-
-    let url = format!(
-        "http://dataservice.accuweather.com/forecasts/v1/daily/1day/{}?apikey={}&language=es-ES&metric=true",
-        code,
-        api_key);
-
-    let data = reqwest::get(url)
-        .await?
-        .json::<Weather>()
-        .await?;
-
-    Ok(data)
-}
-
-fn convert_icon(icon: i32) -> String {
-
-    let final_icon =  match icon {
-        1..=5 => ":soleado:",
-        6 => ":casi_todo_soleado:",
-        7..=8 => ":nube:",
-        35..=38 => ":nube:",
-        11 => ":nube:",
-        22 => ":nube:",
-        12 => ":nube_de_lluvia:",
-        13..=14 => ":sol_tras_nubes_lluvia:",
-        19 => ":nube_de_nieve:",
-        15 => ":nube_de_truenos_y_lluvia:",
-        20..=21 => ":sol_con_nubes:",
-        23 => ":sol_con_nubes:",
-        24 => ":cubito_de_hielo:",
-        18 => ":nube_de_lluvia:",
-        25 => ":nube_de_lluvia:",
-        39..=40 => ":nube_de_lluvia:",
-        16..=17 => ":nube_de_truenos_y_lluvia:",
-        41..=42 => ":nube_de_truenos_y_lluvia:",
-        26 => ":nube_de_nieve:",
-        29 => ":nube_de_nieve:",
-        30 => ":cara_con_calor:",
-        31 => ":cara_con_frio:",
-        32 => ":guión:",
-        33..=34 => ":luna_llena_con_cara:",
-        _=>""
-    };
-
-    return final_icon.to_string();
-}
-
-#[cfg(test)]
-mod test{
-    use super::*;
-    #[test]
-    fn convert_icon_return_correctly() {
-        let icon = convert_icon(4);
-        let icon2 = convert_icon(36);
-        assert_eq!(icon, ":soleado:");
-        assert_eq!(icon2, ":nube:");
-    }
-
-    #[test]
-    fn throw_error_if_file_path_is_incorrect() {
-        let path = String::from("/what/is/this/route");
-        let result = get_list(&path);
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn check_path() {
-        let now: DateTime<Utc> = Utc::now();
-        let mut path = "share/".to_owned();
-            path.push_str(&now.format("%Y").to_string());
-            path.push_str("/");
-            path.push_str(&now.format("%a").to_string());
-            path.push_str("/");
-            path.push_str(&now.format("%d").to_string());
-            path.push_str("/");
-            path.push_str(".json");
-        
-        println!("{}", path.to_string());
-    }
+    Ok(ExitCode::SUCCESS)
 }
