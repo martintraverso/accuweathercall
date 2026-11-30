@@ -1,0 +1,16 @@
+[
+  {
+    "name": "Uruguay",
+    "flag": ":flag-uy:",
+    "cities": [
+      { "name": "Montevideo", "code": "REPLACE_WITH_LOCATION_KEY" }
+    ]
+  },
+  {
+    "name": "Argentina",
+    "flag": ":flag-ar:",
+    "cities": [
+      { "name": "Buenos Aires", "code": "REPLACE_WITH_LOCATION_KEY" }
+    ]
+  }
+]

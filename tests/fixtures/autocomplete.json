@@ -1,0 +1,5 @@
+[
+  { "Version": 1, "Key": "349269", "Type": "City", "Rank": 21, "LocalizedName": "Montevideo",
+    "Country": { "ID": "UY", "LocalizedName": "Uruguay" },
+    "AdministrativeArea": { "ID": "MO", "LocalizedName": "Montevideo" } }
+]
