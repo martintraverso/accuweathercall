@@ -1,0 +1,4 @@
+[ { "status": "Hurricane - Category 2", "validDateTime": "2026-12-01T00:00:00Z", "validEpochDateTime": 1796083200,
+    "initializedDateTime": "2026-11-30T12:00:00Z", "epochInitializedDateTime": 1796054400,
+    "position": { "Latitude": 26.0, "Longitude": -81.0 },
+    "window": { "left": { "Latitude": 25.5, "Longitude": -82.0 }, "right": { "Latitude": 26.5, "Longitude": -80.0 } } } ]

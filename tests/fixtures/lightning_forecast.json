@@ -1,0 +1,3 @@
+{ "latitude": 40.0, "longitude": -100.0, "initDateTime": "2026-11-30T15:00:00Z",
+  "forecasts": [ { "startDateTime": "2026-11-30T15:00:00Z", "startEpochTime": 1796050800, "probability": 35.0 },
+                 { "startDateTime": "2026-11-30T15:10:00Z", "startEpochTime": 1796051400, "probability": 40.0 } ] }

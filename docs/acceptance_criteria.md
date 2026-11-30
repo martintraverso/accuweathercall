@@ -207,7 +207,9 @@ response from `tests/fixtures/`. "Live test" means an `#[ignore]` test that runs
   `plan.md` is updated.
 - **AC-P3-LTN-4:** `lightning historical` requires `startDate` (ISO 8601) and `distanceRadius`,
   supports `strikeType` (`ic` or `cg`), and with `--all-pages` follows `offset` pages of 5000
-  until `pageCount` is reached.
+  (`offset` is a page index: 0, 1, 2, ...) until `totalCount` strikes have been fetched or a page
+  is empty. (The docs define `pageCount` as the page shown, not the number of pages, so it can't
+  be the stop condition.)
 
 ---
 

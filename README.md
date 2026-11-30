@@ -168,6 +168,52 @@ Light rain ending in 25 min
   min  25-119  No precipitation
 ```
 
+### `alerts`: severe weather alerts
+
+| Command | Endpoint | Plan |
+|---|---|---|
+| `alerts <key> [--details]` | `/alerts/v1/{key}` | Prime |
+
+Prints each alert with its priority, category, color, the areas it covers and their start and
+end times. The source's disclaimer is always printed, as AccuWeather requires. With no alerts it
+prints `No active alerts.`
+
+### `imagery`: radar and satellite maps
+
+| Command | Endpoint | Plan |
+|---|---|---|
+| `imagery <key> [--size 480x480\|640x480\|1024x1024]` | `/imagery/v1/maps/radsat/{size}/{key}` | Prime |
+
+Prints the image URLs with their times. Radar isn't available everywhere; when it is missing,
+the output says so.
+
+### `tropical`: tropical cyclones
+
+Basins: `AL`, `CP`, `EP`, `NI`, `NP`, `SI`, `SP`. Plan: Prime.
+
+| Command | Endpoint |
+|---|---|
+| `tropical active [--basin B [--gov-id N]]` | `/tropical/v1/gov/storms/active[/{basin}[/{govId}]]` |
+| `tropical storms <year> [--basin B [--gov-id N]] [--details]` | `/tropical/v1/gov/storms/{year}[/{basin}[/{govId}]]` |
+| `tropical statuses [--basin B] [--details]` | `/tropical/v1/gov/storms/statuses[/{basin}]` |
+| `tropical positions <year> <basin> <govId> [--current] [--no-landmarks] [--radii-geometry]` | `.../{year}/{basin}/{govId}/positions[/current]` |
+| `tropical forecasts <year> <basin> <govId> [--window-geometry] [--radii-geometry]` | `.../{year}/{basin}/{govId}/forecasts` |
+
+### `lightning`
+
+Lightning is a separate product (free tier: 50 calls a day; most endpoints are Enterprise-only).
+Arguments are checked before any request is sent.
+
+| Command | Endpoint | Checks |
+|---|---|---|
+| `lightning forecast <lat,lon>` | `/lightning/v1/forecasts/geoposition` | Point must be within the coverage area: latitude 20 to 55, longitude -130 to -60 |
+| `lightning recent <lat,lon> [--interval 5\|15\|30\|60\|120] [--radius MILES]` | `/lightning/v1/{n}min/geoposition/radius.geojson` | Radius 1 to 60 miles |
+| `lightning bbox --upper-left LAT,LON --lower-right LAT,LON [--interval N] [--page P]` | `/lightning/v1/{n}min/geoposition/points.geojson` | Upper-left must be north-west of lower-right |
+| `lightning historical <lat,lon> --start 2024-08-25T00:00:00+00:00 [--radius M] [--strike-type ic\|cg] [--page P \| --all-pages]` | `/lightning/v1/historical/geoposition/radius` | ISO 8601 start with offset; radius 1 to 60 miles |
+
+Results come in pages of 5000 strikes (`--page 0` is the first). `--all-pages` fetches pages until
+it has `totalCount` strikes.
+
 ### `translations`
 
 | Command | Endpoint | Plan |
@@ -202,7 +248,7 @@ let forecast = client.forecasts().daily("349269", Days::Five, false).await?;
 ```
 
 The handles are `client.locations()`, `current()`, `forecasts()`, `indices()`, `alarms()`,
-`minutecast()` and `translations()`. Errors are typed (`Unauthorized`, `PlanLimit`, `RateLimited`, `NotFound`,
+`minutecast()`, `alerts()`, `imagery()`, `tropical()`, `lightning()` and `translations()`. Errors are typed (`Unauthorized`, `PlanLimit`, `RateLimited`, `NotFound`,
 `Decode`, ...).
 
 ## Project layout
@@ -219,7 +265,7 @@ src/
   report/            # daily Slack-style report
 tests/
   fixtures/          # sample responses
-  phase0.rs, phase1.rs, phase2.rs, cli.rs   # tests against a mock server
+  phase0.rs ... phase3.rs, cli.rs   # tests against a mock server
   live.rs            # live API tests (ignored by default)
 docs/                # plan and acceptance criteria
 ```
@@ -239,4 +285,24 @@ ACCUWEATHER_API_KEY=... cargo test --test live -- --ignored   # about 3 live API
 | 0 | Client, errors, cache, CLI, report | Done |
 | 1 | Locations, current conditions, forecasts, translations, index metadata | Done (live test pending) |
 | 2 | Location indices, alarms, MinuteCast, 10/15-day and 72/120-hour forecasts, report options | Done |
-| 3 | Alerts, imagery, tropical, lightning | To do |
+| 3 | Alerts, imagery, tropical, lightning | Done |
+
+### Endpoint coverage
+
+Every documented endpoint has a client method, a CLI command, and a test against a sample
+response. Only the three endpoints in `tests/live.rs` have a live test, and it hasn't been run
+yet; every other endpoint is **fixture-tested only**.
+
+| API group | Endpoints | Client handle | CLI | Tests | Live test |
+|---|---|---|---|---|---|
+| Locations | 33 | `locations()` | `locations` | `phase1.rs`, `cli.rs` | search: pending |
+| Current conditions | 4 | `current()` | `current` | `phase1.rs` | current: pending |
+| Forecasts | 2 (10 ranges) | `forecasts()` | `forecast`, `report` | `phase0.rs`, `phase1.rs`, `phase2.rs` | 1-day: pending |
+| Indices | 11 | `indices()` | `indices` | `phase1.rs`, `phase2.rs` | fixture-tested only |
+| Alarms | 1 (4 ranges) | `alarms()` | `alarms`, `report --with-alarms` | `phase2.rs` | fixture-tested only |
+| MinuteCast | 3 | `minutecast()` | `minutecast` | `phase2.rs` | fixture-tested only |
+| Translations | 5 | `translations()` | `translations` | `phase1.rs`, `phase2.rs` | fixture-tested only |
+| Alerts | 1 | `alerts()` | `alerts` | `phase3.rs` | fixture-tested only |
+| Imagery | 1 (3 sizes) | `imagery()` | `imagery` | `phase3.rs` | fixture-tested only |
+| Tropical | 11 | `tropical()` | `tropical` | `phase3.rs` | fixture-tested only |
+| Lightning | 4 | `lightning()` | `lightning` | `phase3.rs` | fixture-tested only |

@@ -1,6 +1,6 @@
 # Plan: consuming the full AccuWeather API in `clima`
 
-Status: Phases 0, 1, 2 implemented; Phase 3 to do
+Status: Phases 0 to 3 implemented; live API tests pending
 Source: <https://developer.accuweather.com/documentation/overview>, read 2026-11-30.
 Acceptance criteria: see [acceptance_criteria.md](acceptance_criteria.md).
 
@@ -117,7 +117,9 @@ hourly differs as described above.
 - `/{5|15|30|60|120}min/geoposition/radius.geojson?q=…&distanceRadius=…` (max 60 miles)
 - `/{5|15|30|60|120}min/geoposition/points.geojson?upperLeft=lat,lon&lowerRight=lat,lon[&offset]`
   (bounding box; GeoJSON; pages of 5000; the docs give no maximum box size)
-- `/historical/geoposition/radius?q&startDate&offset&distanceRadius[&strikeType]` (pages of 5000)
+- `/historical/geoposition/radius?q&startDate&offset&distanceRadius[&strikeType]` (pages of 5000;
+  `offset` is a page index starting at 0; `pageCount` in the response is the page shown, and
+  `totalCount` is the number of strikes for the whole query)
 
 ## 3. Gaps in the current implementation
 

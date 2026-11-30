@@ -1,0 +1,9 @@
+[
+{ "name": "Ida", "status": "Hurricane - Category 1", "localizedStatus": "Huracán - Categoría 1",
+  "validDateTime": "2026-11-30T12:00:00Z", "validEpochDateTime": 1796054400,
+  "position": { "Latitude": 25.1, "Longitude": -80.2 },
+  "maxWindGust": { "Metric": { "Value": 150.0, "Unit": "km/h", "UnitType": 7 } },
+  "sustainedWind": { "Metric": { "Value": 120.0, "Unit": "km/h", "UnitType": 7 } },
+  "movement": { "Speed": { "Metric": { "Value": 15.0, "Unit": "km/h", "UnitType": 7 } }, "Direction": { "Degrees": 315, "English": "NW" } },
+  "isSubtropical": false, "landmarkReferences": [ { "landmark": "Miami, FL", "direction": { "degrees": 180, "english": "S" }, "range": {} } ] }
+]

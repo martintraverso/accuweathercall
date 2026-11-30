@@ -7,8 +7,10 @@ use std::process::ExitCode;
 
 use cli::*;
 use clima::api::indices::{IndexRange, IndexSelector};
+use clima::api::lightning::{BoundingBox, HistoricalQuery};
 use clima::api::locations::{GeoKind, Scope, SearchOptions};
-use clima::models::{DailyAlarm, Location, LocationBase, MinuteForecast};
+use clima::api::tropical::{ForecastOptions, PositionOptions, StormId};
+use clima::models::{Alert, DailyAlarm, ImageryMaps, Location, LocationBase, MinuteForecast};
 use clima::output::to_pretty_json;
 use clima::params::{Days, Hours, IndexDays, IndexHours};
 use clima::report::{self, ReportOptions};
@@ -64,6 +66,13 @@ fn plan_hint(cmd: &Command) -> &'static str {
         }) => "240- and 360-hour indices are limited to higher plans (locked in the docs)",
         Command::Minutecast(_) => {
             "MinuteCast is billed separately from Core Weather (free tier: 50 calls a day)"
+        }
+        Command::Alerts { .. } | Command::Imagery { .. } | Command::Tropical(_) => {
+            "alerts, imagery and tropical data need the Prime plan or higher"
+        }
+        Command::Lightning(_) => {
+            "lightning is a separate product (free tier: 50 calls a day); most endpoints are \
+             Enterprise-only"
         }
         _ => GENERIC,
     }
@@ -131,6 +140,73 @@ fn print_alarms(days: &[DailyAlarm], json: bool) -> Result<()> {
                 fmt(&a.day),
                 fmt(&a.night)
             )?;
+        }
+    }
+    Ok(())
+}
+
+fn print_alerts(alerts: &[Alert], json: bool) -> Result<()> {
+    if json {
+        return print_json(&alerts);
+    }
+    let mut out = io::stdout().lock();
+    if alerts.is_empty() {
+        writeln!(out, "No active alerts.")?;
+        return Ok(());
+    }
+    for a in alerts {
+        let title = a.description.as_ref().map(|d| d.best()).unwrap_or("Alert");
+        let color = a
+            .color
+            .as_ref()
+            .and_then(|c| c.name.as_deref())
+            .unwrap_or("-");
+        writeln!(
+            out,
+            "{title} [priority {}, {}, {color}]",
+            a.priority.map_or("?".into(), |p| p.to_string()),
+            a.category.as_deref().unwrap_or("-"),
+        )?;
+        for area in &a.area {
+            writeln!(
+                out,
+                "  {}: {} -> {}",
+                area.name.as_deref().unwrap_or("?"),
+                area.start_time.as_deref().unwrap_or("?"),
+                area.end_time.as_deref().unwrap_or("?"),
+            )?;
+            if let Some(summary) = area.summary.as_deref() {
+                writeln!(out, "    {summary}")?;
+            }
+        }
+        if let Some(source) = a.source.as_deref() {
+            writeln!(out, "  Source: {source}")?;
+        }
+        // The API requires the disclaimer to be shown with the alert.
+        if let Some(disclaimer) = a.disclaimer.as_deref() {
+            writeln!(out, "  Disclaimer: {disclaimer}")?;
+        }
+        if let Some(link) = a.link.as_deref() {
+            writeln!(out, "  {link}")?;
+        }
+    }
+    Ok(())
+}
+
+fn print_imagery(maps: &ImageryMaps, json: bool) -> Result<()> {
+    if json {
+        return print_json(maps);
+    }
+    let mut out = io::stdout().lock();
+    for (label, set) in [("Radar", &maps.radar), ("Satellite", &maps.satellite)] {
+        match set {
+            Some(set) if !set.images.is_empty() => {
+                writeln!(out, "{label} ({}):", set.size.as_deref().unwrap_or("?"))?;
+                for img in &set.images {
+                    writeln!(out, "  {}  {}", img.date.as_deref().unwrap_or("?"), img.url)?;
+                }
+            }
+            _ => writeln!(out, "{label}: not available for this location")?,
         }
     }
     Ok(())
@@ -495,6 +571,144 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                 }
                 MinutecastCmd::Colors { simple: false } => print_json(&m.colors().await?)?,
                 MinutecastCmd::Colors { simple: true } => print_json(&m.simple_colors().await?)?,
+            }
+        }
+
+        Command::Alerts {
+            location_key,
+            details,
+        } => {
+            let client = build_client(g, None, g.metric)?;
+            print_alerts(
+                &client.alerts().for_location(&location_key, details).await?,
+                g.json,
+            )?
+        }
+
+        Command::Imagery { location_key, size } => {
+            let client = build_client(g, None, g.metric)?;
+            print_imagery(&client.imagery().maps(&location_key, size).await?, g.json)?
+        }
+
+        Command::Tropical(cmd) => {
+            let client = build_client(g, None, g.metric)?;
+            let t = client.tropical();
+            match cmd {
+                TropicalCmd::Active {
+                    basin: Some(b),
+                    gov_id: Some(id),
+                } => print_json(&t.active_storm(b, id).await?)?,
+                TropicalCmd::Active { basin, .. } => print_json(&t.active(basin).await?)?,
+                TropicalCmd::Storms {
+                    year,
+                    basin: Some(basin),
+                    gov_id: Some(gov_id),
+                    details,
+                } => print_json(
+                    &t.storm(
+                        StormId {
+                            year,
+                            basin,
+                            gov_id,
+                        },
+                        details,
+                    )
+                    .await?,
+                )?,
+                TropicalCmd::Storms {
+                    year,
+                    basin,
+                    details,
+                    ..
+                } => print_json(&t.storms(year, basin, details).await?)?,
+                TropicalCmd::Statuses { basin, details } => {
+                    print_json(&t.statuses(basin, details).await?)?
+                }
+                TropicalCmd::Positions {
+                    storm,
+                    current,
+                    details,
+                    no_landmarks,
+                    radii_geometry,
+                } => {
+                    let id = StormId {
+                        year: storm.year,
+                        basin: storm.basin,
+                        gov_id: storm.gov_id,
+                    };
+                    let opts = PositionOptions {
+                        details,
+                        include_landmarks: !no_landmarks,
+                        radii_geometry,
+                    };
+                    if current {
+                        print_json(&t.current_position(id, opts).await?)?
+                    } else {
+                        print_json(&t.positions(id, opts).await?)?
+                    }
+                }
+                TropicalCmd::Forecasts {
+                    storm,
+                    details,
+                    window_geometry,
+                    radii_geometry,
+                } => {
+                    let id = StormId {
+                        year: storm.year,
+                        basin: storm.basin,
+                        gov_id: storm.gov_id,
+                    };
+                    let opts = ForecastOptions {
+                        details,
+                        window_geometry,
+                        radii_geometry,
+                    };
+                    print_json(&t.forecasts(id, opts).await?)?
+                }
+            }
+        }
+
+        Command::Lightning(cmd) => {
+            let client = build_client(g, None, g.metric)?;
+            let l = client.lightning();
+            match cmd {
+                LightningCmd::Forecast { at } => print_json(&l.forecast(at).await?)?,
+                LightningCmd::Recent {
+                    at,
+                    interval,
+                    radius,
+                } => print_json(&l.recent(at, interval, radius).await?)?,
+                LightningCmd::Bbox {
+                    upper_left,
+                    lower_right,
+                    interval,
+                    page,
+                } => {
+                    let bbox = BoundingBox::new(upper_left, lower_right)?;
+                    print_json(&l.bounding_box(bbox, interval, page).await?)?
+                }
+                LightningCmd::Historical {
+                    at,
+                    start,
+                    radius,
+                    strike_type,
+                    details,
+                    page,
+                    all_pages,
+                } => {
+                    let query = HistoricalQuery {
+                        at,
+                        start_date: start,
+                        distance_radius: radius,
+                        strike_type,
+                        details,
+                    };
+                    if all_pages {
+                        print_json(&l.historical_all(&query).await?)?
+                    } else {
+                        print_json(&l.historical(&query, page).await?)?
+                    }
+                }
             }
         }
     }
