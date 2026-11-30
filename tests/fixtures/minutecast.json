@@ -1,0 +1,9 @@
+{
+  "Summary": { "Phrase": "Light rain ending in 25 min", "Type": "RAIN", "TypeId": 1 },
+  "Summaries": [
+    { "StartMinute": 0, "EndMinute": 24, "CountMinute": 25, "MinuteText": "Rain ending in {0} min",
+      "MinutesText": "Rain ending in 25 min", "Type": "RAIN", "TypeId": 1, "ShortPhrase": "Light rain", "IconCode": 12 },
+    { "StartMinute": 25, "EndMinute": 119, "CountMinute": 95, "ShortPhrase": "No precipitation", "IconCode": 7 }
+  ],
+  "MobileLink": "m", "Link": "l"
+}

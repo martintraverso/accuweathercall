@@ -1,1 +1,3 @@
-[ { "ID": 1, "LanguageCode": "en-us", "Name": "English (United States)", "LocalizedName": "English (United States)", "ISOCode": "en" } ]
+[ { "ID": 1, "Name": "English (United States)", "DisplayName": "English (United States)",
+    "LocalizedName": "English (United States)", "ISO": "en-us", "LanguageType": 1,
+    "MicroSoftName": "English - United States", "MicroSoftCode": "en-us", "TimeStamp": "2020-01-01T00:00:00Z" } ]

@@ -1,0 +1,13 @@
+[
+  { "Date": "2026-11-30T07:00:00-03:00", "EpochDate": 1796032800,
+    "Alarms": [
+      { "AlarmType": "Rain",
+        "Value": { "Metric": { "Value": 25.4, "Unit": "mm", "UnitType": 3 }, "Imperial": { "Value": 1.0, "Unit": "in", "UnitType": 1 } },
+        "Day": { "Metric": { "Value": 20.3, "Unit": "mm", "UnitType": 3 }, "Imperial": { "Value": 0.8, "Unit": "in", "UnitType": 1 } },
+        "Night": { "Metric": { "Value": 5.1, "Unit": "mm", "UnitType": 3 }, "Imperial": { "Value": 0.2, "Unit": "in", "UnitType": 1 } } },
+      { "AlarmType": "WindGust",
+        "Value": { "Metric": { "Value": 70.4, "Unit": "km/h", "UnitType": 7 }, "Imperial": { "Value": 43.7, "Unit": "mi/h", "UnitType": 9 } } }
+    ],
+    "MobileLink": "m", "Link": "l" },
+  { "Date": "2026-12-01T07:00:00-03:00", "EpochDate": 1796119200, "Alarms": [], "MobileLink": "m", "Link": "l" }
+]

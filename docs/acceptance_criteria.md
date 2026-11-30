@@ -145,9 +145,10 @@ response from `tests/fixtures/`. "Live test" means an `#[ignore]` test that runs
 ### Indices
 - **AC-P2-IDX-1:** Daily indices for a location are implemented for 1/5/10/15 days in all three
   forms (all, by group, by index ID).
-- **AC-P2-IDX-2:** Hourly indices for a location are implemented for 1/12/24/72/120/240/360 hours
-  in all three forms. The paths have been checked against the docs pages, and `plan.md` is updated
-  if they differ.
+- **AC-P2-IDX-2:** Hourly indices for a location are implemented for 1/12/24/72/120/240/360 hours:
+  all, by index ID, and grouped (`groups=true`). The paths have been checked against the docs
+  pages, and `plan.md` is updated. (The docs have no hourly `/groups/{id}` path, so a group ID
+  for hourly indices is rejected before any request.)
 - **AC-P2-IDX-3:** An `Index` has `value` between 0 and 10 and `category_value` between 1 and 5,
   and both deserialize correctly.
 

@@ -37,7 +37,8 @@ Run `clima --help` or `clima <command> --help` for every option.
 ## Commands
 
 The plan column shows the cheapest AccuWeather Core Weather plan that should include the
-endpoint, based on the pricing table in the docs. Commands print pretty JSON unless noted.
+endpoint, based on the pricing table in the docs. Commands print pretty JSON unless noted. When
+the API answers 403, the error is followed by a `hint:` line naming the plan the endpoint needs.
 
 ### `report`: daily Slack-style report
 
@@ -70,6 +71,20 @@ Más información: http://www.accuweather.com/...
 Each forecast is saved to `share/YYYY/MM/DD/<code>.json`, and a run later the same day reuses it.
 If a city fails, the report prints the reason and moves on; the exit code is then non-zero.
 Plan: Free/Starter.
+
+Optional extra lines for each city (one extra API call per city each):
+
+```sh
+clima report cities.json --with-current --with-alarms
+```
+
+```
+Ahora: 23.1 C :soleado:, Mostly sunny
+Alarmas: Rain 25.4 mm, WindGust 70.4 km/h
+```
+
+They appear before the `Más información` line. If one of these calls fails, the line says
+`no disponible` with the reason, and the city still counts as a success.
 
 ### `locations`: find location keys
 
@@ -118,10 +133,40 @@ KEY     NAME        ADMIN AREA  COUNTRY
 | Command | Endpoint | Plan |
 |---|---|---|
 | `indices daily <key> --days 1\|5\|10\|15 [--group G \| --index I]` | `/indices/v1/daily/{n}day/{key}[/groups/{G}\|/{I}]` | Standard (15 days: Elite) |
-| `indices hourly <key> --hours 1\|12\|24\|72\|120\|240\|360 [--group G \| --index I]` | `/indices/v1/hourly/{n}hour/{key}[...]` | Standard+ |
+| `indices hourly <key> --hours 1\|12\|24\|72\|120\|240\|360 [--index I \| --grouped]` | `/indices/v1/hourly/{n}hour/{key}[/{I}]` (`--grouped` sends `groups=true`) | Standard+ (240/360h: higher) |
 | `indices meta daily [--index I]` | `/indices/v1/daily[/{I}]` | Free |
 | `indices meta hourly [--index I]` | `/indices/v1/hourly[/{I}]` | Free |
 | `indices meta groups [--group G]` | `/indices/v1/daily/groups[/{G}]` | Free |
+
+### `alarms`
+
+| Command | Endpoint | Plan |
+|---|---|---|
+| `alarms <key> [--days 1\|5\|10\|15]` | `/alarms/v1/{n}day/{key}` | not stated in the docs |
+
+Prints one line per alarm (rain, snow, ice, sustained wind, wind gust, thunderstorm probability),
+or `No alarms.`:
+
+```
+2026-11-30  Rain                        25.4 mm  (day 20.3 mm, night 5.1 mm)
+```
+
+### `minutecast`: next 2 hours of precipitation
+
+MinuteCast is billed separately from Core Weather (free tier: 50 calls a day). Its default
+language is `en`.
+
+| Command | Endpoint |
+|---|---|
+| `minutecast forecast <lat,lon> [--details]` | `/forecasts/v1/minute?q=lat,lon` |
+| `minutecast colors [--simple]` | `/forecasts/v1/minute/colors[/simple]` |
+
+```
+$ clima minutecast forecast -34.9,-56.16
+Light rain ending in 25 min
+  min   0-24   Light rain
+  min  25-119  No precipitation
+```
 
 ### `translations`
 
@@ -130,6 +175,7 @@ KEY     NAME        ADMIN AREA  COUNTRY
 | `translations groups` | `/translations/v1/groups` | Free |
 | `translations group <id>` | `/translations/v1/groups/{id}` | Free |
 | `translations languages` | `/translations/v1/languages` | Free |
+| `translations language --code en-us` \| `--id 1` | `/translations/v1/languages/code/{code}`, `/languages/id/{id}` | Free |
 
 ### `cache`
 
@@ -155,8 +201,8 @@ let client = AccuWeatherClient::builder()
 let forecast = client.forecasts().daily("349269", Days::Five, false).await?;
 ```
 
-The handles are `client.locations()`, `current()`, `forecasts()`, `indices()` and
-`translations()`. Errors are typed (`Unauthorized`, `PlanLimit`, `RateLimited`, `NotFound`,
+The handles are `client.locations()`, `current()`, `forecasts()`, `indices()`, `alarms()`,
+`minutecast()` and `translations()`. Errors are typed (`Unauthorized`, `PlanLimit`, `RateLimited`, `NotFound`,
 `Decode`, ...).
 
 ## Project layout
@@ -173,7 +219,7 @@ src/
   report/            # daily Slack-style report
 tests/
   fixtures/          # sample responses
-  phase0.rs, phase1.rs, cli.rs   # tests against a mock server
+  phase0.rs, phase1.rs, phase2.rs, cli.rs   # tests against a mock server
   live.rs            # live API tests (ignored by default)
 docs/                # plan and acceptance criteria
 ```
@@ -191,6 +237,6 @@ ACCUWEATHER_API_KEY=... cargo test --test live -- --ignored   # about 3 live API
 | Phase | Scope | Status |
 |---|---|---|
 | 0 | Client, errors, cache, CLI, report | Done |
-| 1 | Locations, current conditions, forecasts, translations, index metadata | Done (live-tested: pending) |
-| 2 | Location indices, alarms, MinuteCast, 10/15-day and 72/120-hour forecasts | Location indices and long forecasts done; alarms and MinuteCast to do |
+| 1 | Locations, current conditions, forecasts, translations, index metadata | Done (live test pending) |
+| 2 | Location indices, alarms, MinuteCast, 10/15-day and 72/120-hour forecasts, report options | Done |
 | 3 | Alerts, imagery, tropical, lightning | To do |
