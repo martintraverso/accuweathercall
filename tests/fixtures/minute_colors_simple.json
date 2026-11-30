@@ -1,0 +1,1 @@
+[ { "Type": "Rain", "Threshold": "Light", "StartDbz": 10.0, "EndDbz": 20.0, "Red": 0, "Green": 200, "Blue": 0, "Hex": "#00C800" } ]

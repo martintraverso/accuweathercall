@@ -1,6 +1,6 @@
 # Plan: consuming the full AccuWeather API in `clima`
 
-Status: proposed
+Status: Phases 0, 1, 2 implemented; Phase 3 to do
 Source: <https://developer.accuweather.com/documentation/overview>, read 2026-11-30.
 Acceptance criteria: see [acceptance_criteria.md](acceptance_criteria.md).
 
@@ -73,16 +73,20 @@ forecasts only), `format` (default `json`), `offset` (paging in sets of 25), `al
 **Indices** (`/indices/v1`)
 - Daily, by location: `/daily/{N}day/{locationKey}`, `/daily/{N}day/{locationKey}/groups/{groupID}`,
   `/daily/{N}day/{locationKey}/{indexID}` (N = 1, 5, 10, 15)
-- Hourly, by location: the same shapes under `/hourly/{N}hour/...`
-  (N = 1, 12, 24, 72, 120, 240, 360)
+- Hourly, by location: `/hourly/{N}hour/{locationKey}` and `/hourly/{N}hour/{locationKey}/{indexID}`
+  (N = 1, 12, 24, 72, 120, 240, 360). There is **no** `/groups/{groupID}` path for hourly indices;
+  instead a boolean query parameter `groups=true` groups related indices. 240h and 360h are locked
+  to higher plans.
 - Metadata: `/daily`, `/daily/{indexID}`, `/daily/groups`, `/daily/groups/{groupID}`, `/hourly`,
   `/hourly/{indexID}`
 
-The 1-day pages were read. The paths for the other ranges are assumed to follow the same pattern;
-check them during implementation.
+All range pages were read on 2026-11-30 (Phase 2). Daily paths are the same for every range;
+hourly differs as described above.
 
 **Alarms** (`/alarms/v1`)
-- `/{1|5|10|15}day/{locationKey}`
+- `/{1|5|10|15}day/{locationKey}`. Each alarm has `AlarmType`, `Value`, `Day`, `Night`, the last
+  three as `{Metric, Imperial}`. Thresholds: rain 12.7 mm, snow 2.54 cm, ice 2.54 mm, sustained wind
+  48 km/h, wind gust 64 km/h, thunderstorm probability 75%.
 
 **Alerts** (`/alerts/v1`)
 - `/{locationKey}`. The response's `Disclaimer` must be displayed.
@@ -99,6 +103,10 @@ check them during implementation.
 
 **Translations** (`/translations/v1`)
 - `/groups`, `/groups/{groupID}`, `/languages`
+- `/languages/code/{languageCode}` (returns the numeric ID), `/languages/id/{languageID}`
+  (returns the code). These three take no `language` parameter. Language fields: `ID`, `Name`,
+  `DisplayName`, `LocalizedName`, `ISO`, `LanguageType`, `MicroSoftName`, `MicroSoftCode`,
+  `TimeStamp`.
 
 **MinuteCast**
 - `/forecasts/v1/minute?q=lat,lon` (`language` defaults to `en`)
@@ -107,7 +115,8 @@ check them during implementation.
 **Lightning** (`/lightning/v1`, camelCase or GeoJSON). Coverage: lat 20 to 55, lon -130 to -60.
 - `/forecasts/geoposition?q=lat,lon`
 - `/{5|15|30|60|120}min/geoposition/radius.geojson?q=…&distanceRadius=…` (max 60 miles)
-- Bounding box variant (the page was not read; confirm the path during implementation)
+- `/{5|15|30|60|120}min/geoposition/points.geojson?upperLeft=lat,lon&lowerRight=lat,lon[&offset]`
+  (bounding box; GeoJSON; pages of 5000; the docs give no maximum box size)
 - `/historical/geoposition/radius?q&startDate&offset&distanceRadius[&strikeType]` (pages of 5000)
 
 ## 3. Gaps in the current implementation
@@ -271,5 +280,5 @@ Every subcommand except `report` prints pretty JSON by default.
 | Is the auth header `Bearer KEY` or the bare key? | Live check in Phase 0. Make the format configurable if it's still unclear. |
 | Which plan is the user's key on? | It decides which phases can be tested live. Everything else is tested against fixtures. |
 | The free tier is a 14-day trial with 500 calls/day | Cache aggressively. Keep live tests opt-in and minimal. |
-| Some doc pages weren't read (indices for other ranges, lightning bounding box, languages, schemas) | Read them at the start of the relevant phase and update this plan. |
+| Schema pages (`~schemas`) were not read, so some field types are inferred from examples | Keep fields optional and keep unknown fields in `extra`. |
 | Responses may contain fields not documented | Use `Option`, ignore unknown fields, and keep the fixtures up to date. |

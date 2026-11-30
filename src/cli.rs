@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use clima::api::locations::{GeoKind, SearchKind};
 use clima::client::{AuthScheme, DEFAULT_BASE_URL};
-use clima::params::{Days, Hours, IndexDays, IndexHours, LatLon, TopCities};
+use clima::params::{AlarmDays, Days, Hours, IndexDays, IndexHours, LatLon, TopCities};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -75,6 +75,12 @@ pub enum Command {
         /// Root of the per-day forecast cache (share/YYYY/MM/DD/<code>.json).
         #[arg(long, default_value = "share")]
         legacy_dir: PathBuf,
+        /// Add the current temperature and conditions to each city (1 extra call per city).
+        #[arg(long)]
+        with_current: bool,
+        /// Add today's weather alarms to each city (1 extra call per city).
+        #[arg(long)]
+        with_alarms: bool,
     },
 
     /// Find locations and their location keys.
@@ -92,6 +98,18 @@ pub enum Command {
     /// Weather indices (values for a location, and metadata).
     #[command(subcommand)]
     Indices(IndicesCmd),
+
+    /// Weather alarms (forecast thresholds for rain, snow, ice, wind, thunderstorms).
+    Alarms {
+        location_key: String,
+        /// 1, 5, 10 or 15 days.
+        #[arg(long, default_value = "1")]
+        days: AlarmDays,
+    },
+
+    /// Minute-by-minute precipitation for the next 2 hours.
+    #[command(subcommand)]
+    Minutecast(MinutecastCmd),
 
     /// Translations of AccuWeather phrases.
     #[command(subcommand)]
@@ -119,6 +137,23 @@ pub enum ForecastCmd {
         hours: Hours,
         #[arg(long)]
         details: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum MinutecastCmd {
+    /// Forecast at a latitude,longitude, e.g. -34.9,-56.16.
+    Forecast {
+        #[arg(allow_hyphen_values = true)]
+        at: LatLon,
+        #[arg(long)]
+        details: bool,
+    },
+    /// Radar reflectivity color scale.
+    Colors {
+        /// The simplified color bands.
+        #[arg(long)]
+        simple: bool,
     },
 }
 
@@ -248,18 +283,6 @@ pub enum CurrentCmd {
     },
 }
 
-#[derive(Debug, Args)]
-pub struct IndexSelectArgs {
-    /// Only indices in this group.
-    #[arg(long, conflicts_with = "index")]
-    pub group: Option<i32>,
-    /// Only this index.
-    #[arg(long)]
-    pub index: Option<i32>,
-    #[arg(long)]
-    pub details: bool,
-}
-
 #[derive(Debug, Subcommand)]
 pub enum IndicesCmd {
     /// Daily index values for a location: 1, 5, 10 or 15 days.
@@ -267,16 +290,28 @@ pub enum IndicesCmd {
         location_key: String,
         #[arg(long, default_value = "1")]
         days: IndexDays,
-        #[command(flatten)]
-        select: IndexSelectArgs,
+        /// Only indices in this group.
+        #[arg(long, conflicts_with = "index")]
+        group: Option<i32>,
+        /// Only this index.
+        #[arg(long)]
+        index: Option<i32>,
+        #[arg(long)]
+        details: bool,
     },
     /// Hourly index values for a location: 1, 12, 24, 72, 120, 240 or 360 hours.
     Hourly {
         location_key: String,
         #[arg(long, default_value = "12")]
         hours: IndexHours,
-        #[command(flatten)]
-        select: IndexSelectArgs,
+        /// Only this index.
+        #[arg(long, conflicts_with = "grouped")]
+        index: Option<i32>,
+        /// Group related indices together (the API's `groups=true`).
+        #[arg(long)]
+        grouped: bool,
+        #[arg(long)]
+        details: bool,
     },
     /// Index metadata.
     #[command(subcommand)]
@@ -310,6 +345,13 @@ pub enum TranslationsCmd {
     Group { group_id: i32 },
     /// Supported languages.
     Languages,
+    /// Convert a language code to its ID (--code en-us) or an ID to its code (--id 1).
+    Language {
+        #[arg(long, conflicts_with = "id", required_unless_present = "id")]
+        code: Option<String>,
+        #[arg(long)]
+        id: Option<i32>,
+    },
 }
 
 #[derive(Debug, Subcommand)]

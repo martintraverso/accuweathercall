@@ -11,9 +11,9 @@ use std::path::{Path, PathBuf};
 
 use crate::client::AccuWeatherClient;
 use crate::error::{Error, Result};
-use crate::models::{DailyForecastResponse, Measurement};
+use crate::models::{CurrentConditions, DailyAlarm, DailyForecastResponse, Measurement};
 use crate::output::strip_nulls;
-use crate::params::Days;
+use crate::params::{AlarmDays, Days};
 use icons::convert_icon;
 
 pub const SEPARATOR: &str = "***************************";
@@ -60,8 +60,21 @@ fn value(m: &Measurement) -> String {
     m.value.map_or_else(|| "?".to_owned(), |v| v.to_string())
 }
 
+fn with_unit(m: &Measurement) -> String {
+    match &m.unit {
+        Some(unit) => format!("{} {unit}", value(m)),
+        None => value(m),
+    }
+}
+
 /// Renders one city's forecast exactly as the original program printed it.
 pub fn render_city(w: &DailyForecastResponse) -> Result<String> {
+    render_city_with(w, &[])
+}
+
+/// Renders one city's forecast with extra lines (current conditions, alarms) placed before the
+/// "Más información" line. With no extra lines the output equals [`render_city`].
+pub fn render_city_with(w: &DailyForecastResponse, extra_lines: &[String]) -> Result<String> {
     let day = w
         .daily_forecasts
         .first()
@@ -83,6 +96,9 @@ pub fn render_city(w: &DailyForecastResponse) -> Result<String> {
         convert_icon(day.night.icon),
         day.night.icon_phrase,
     );
+    for line in extra_lines {
+        let _ = writeln!(out, "{line}");
+    }
     let _ = writeln!(
         out,
         "Más información: {}",
@@ -92,10 +108,50 @@ pub fn render_city(w: &DailyForecastResponse) -> Result<String> {
     Ok(out)
 }
 
+/// `Ahora: 23.1 C, Mayormente soleado` from current conditions (metric).
+pub fn render_current(c: &CurrentConditions) -> String {
+    let temp = c
+        .temperature
+        .as_ref()
+        .map_or_else(|| "?".to_owned(), |t| with_unit(&t.metric));
+    let icon = c.weather_icon.map(convert_icon).unwrap_or("");
+    let text = c.weather_text.as_deref().unwrap_or("");
+    let icon = if icon.is_empty() {
+        String::new()
+    } else {
+        format!(" {icon}")
+    };
+    format!("Ahora: {temp}{icon}, {text}")
+}
+
+/// `Alarmas: Rain 12.7 mm, WindGust 70 km/h` for today's alarms (metric), or
+/// `Alarmas: ninguna`.
+pub fn render_alarms(days: &[DailyAlarm]) -> String {
+    let parts: Vec<String> = days
+        .first()
+        .map(|d| d.alarms.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .map(|a| match &a.value {
+            Some(v) => format!("{} {}", a.alarm_type, with_unit(&v.metric)),
+            None => a.alarm_type.clone(),
+        })
+        .collect();
+    if parts.is_empty() {
+        "Alarmas: ninguna".to_owned()
+    } else {
+        format!("Alarmas: {}", parts.join(", "))
+    }
+}
+
 pub struct ReportOptions {
     /// Root of the legacy per-day cache (`share/`). `None` disables it.
     pub legacy_cache_root: Option<PathBuf>,
     pub date: DateTime<Utc>,
+    /// Add a line with the current temperature and conditions.
+    pub with_current: bool,
+    /// Add a line with today's weather alarms.
+    pub with_alarms: bool,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -138,6 +194,25 @@ pub async fn fetch_city(
     Ok(w)
 }
 
+/// The optional lines for one city. A failure here does not fail the city: the line says the
+/// data is unavailable and why.
+async fn extra_lines(client: &AccuWeatherClient, code: &str, opts: &ReportOptions) -> Vec<String> {
+    let mut lines = Vec::new();
+    if opts.with_current {
+        lines.push(match client.current().get(code, false, false).await {
+            Ok(c) => render_current(&c),
+            Err(e) => format!("Ahora: no disponible ({e})"),
+        });
+    }
+    if opts.with_alarms {
+        lines.push(match client.alarms().daily(code, AlarmDays::One).await {
+            Ok(days) => render_alarms(&days),
+            Err(e) => format!("Alarmas: no disponible ({e})"),
+        });
+    }
+    lines
+}
+
 /// Runs the report for every city. A failing city prints its error and the report continues.
 pub async fn run(
     client: &AccuWeatherClient,
@@ -151,9 +226,10 @@ pub async fn run(
         for city in &country.cities {
             summary.cities += 1;
             writeln!(out, "{}", city.name)?;
+            let extra = extra_lines(client, &city.code, opts).await;
             match fetch_city(client, &city.code, opts)
                 .await
-                .and_then(|w| render_city(&w))
+                .and_then(|w| render_city_with(&w, &extra))
             {
                 Ok(text) => write!(out, "{text}")?,
                 Err(e) => {

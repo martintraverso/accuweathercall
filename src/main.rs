@@ -8,37 +8,149 @@ use std::process::ExitCode;
 use cli::*;
 use clima::api::indices::{IndexRange, IndexSelector};
 use clima::api::locations::{GeoKind, Scope, SearchOptions};
-use clima::models::{Location, LocationBase};
+use clima::models::{DailyAlarm, Location, LocationBase, MinuteForecast};
 use clima::output::to_pretty_json;
+use clima::params::{Days, Hours, IndexDays, IndexHours};
 use clima::report::{self, ReportOptions};
-use clima::{AccuWeatherClient, Cache, Result};
+use clima::{AccuWeatherClient, Cache, Error, Result};
 
 #[tokio::main]
 async fn main() -> ExitCode {
     let cli = Cli::parse();
+    let hint = plan_hint(&cli.command);
     match run(cli).await {
         Ok(code) => code,
         Err(e) => {
             eprintln!("error: {e}");
+            if matches!(e, Error::PlanLimit(_)) {
+                eprintln!("hint: {hint}");
+            }
             ExitCode::FAILURE
         }
     }
 }
 
-fn build_client(g: &GlobalOpts, default_language: &str, metric: bool) -> Result<AccuWeatherClient> {
-    AccuWeatherClient::builder()
+/// Which AccuWeather plan an endpoint needs, from the pricing table in the docs. Shown when the
+/// API answers 403.
+fn plan_hint(cmd: &Command) -> &'static str {
+    const GENERIC: &str = "this endpoint may need a higher AccuWeather plan, or today's call \
+                           limit was reached; see https://developer.accuweather.com/";
+    match cmd {
+        Command::Forecast(ForecastCmd::Daily {
+            days: Days::Ten, ..
+        })
+        | Command::Forecast(ForecastCmd::Hourly {
+            hours: Hours::SeventyTwo,
+            ..
+        }) => "this forecast range needs the Prime plan or higher",
+        Command::Forecast(ForecastCmd::Daily {
+            days: Days::Fifteen,
+            ..
+        })
+        | Command::Forecast(ForecastCmd::Hourly {
+            hours: Hours::OneTwenty,
+            ..
+        }) => "this forecast range needs the Elite plan or higher",
+        Command::Indices(IndicesCmd::Daily {
+            days: IndexDays::Fifteen,
+            ..
+        }) => "15-day indices need the Elite plan or higher",
+        Command::Indices(IndicesCmd::Daily { .. }) => {
+            "location indices need the Standard plan or higher"
+        }
+        Command::Indices(IndicesCmd::Hourly {
+            hours: IndexHours::TwoForty | IndexHours::ThreeSixty,
+            ..
+        }) => "240- and 360-hour indices are limited to higher plans (locked in the docs)",
+        Command::Minutecast(_) => {
+            "MinuteCast is billed separately from Core Weather (free tier: 50 calls a day)"
+        }
+        _ => GENERIC,
+    }
+}
+
+/// Builds the client. `default_language` applies only when `--language` is not given; `None`
+/// lets each endpoint use its own default.
+fn build_client(
+    g: &GlobalOpts,
+    default_language: Option<&str>,
+    metric: bool,
+) -> Result<AccuWeatherClient> {
+    let mut builder = AccuWeatherClient::builder()
         .api_key(g.api_key.clone().unwrap_or_default())
         .base_url(&g.base_url)
         .auth_scheme(g.auth_scheme)
-        .language(g.language.as_deref().unwrap_or(default_language))
         .metric(metric)
-        .cache((!g.no_cache).then(|| Cache::new(&g.cache_dir)))
-        .build()
+        .cache((!g.no_cache).then(|| Cache::new(&g.cache_dir)));
+    if let Some(lang) = g.language.as_deref().or(default_language) {
+        builder = builder.language(lang);
+    }
+    builder.build()
 }
 
 fn print_json<T: Serialize>(value: &T) -> Result<()> {
     let text = to_pretty_json(value).map_err(io::Error::other)?;
     writeln!(io::stdout().lock(), "{text}")?;
+    Ok(())
+}
+
+fn print_alarms(days: &[DailyAlarm], json: bool) -> Result<()> {
+    if json {
+        return print_json(&days);
+    }
+    let mut out = io::stdout().lock();
+    if days.iter().all(|d| d.alarms.is_empty()) {
+        writeln!(out, "No alarms.")?;
+        return Ok(());
+    }
+    for day in days {
+        let date = day.date.as_deref().unwrap_or("?");
+        let date = date.get(..10).unwrap_or(date);
+        if day.alarms.is_empty() {
+            writeln!(out, "{date}  no alarms")?;
+            continue;
+        }
+        for a in &day.alarms {
+            let fmt = |v: &Option<clima::models::MetricImperial>| {
+                v.as_ref()
+                    .map(|v| {
+                        let m = &v.metric;
+                        format!(
+                            "{} {}",
+                            m.value.map_or("?".into(), |x| x.to_string()),
+                            m.unit.as_deref().unwrap_or("")
+                        )
+                    })
+                    .unwrap_or_else(|| "-".into())
+            };
+            writeln!(
+                out,
+                "{date}  {:<24} {:>10}  (day {}, night {})",
+                a.alarm_type,
+                fmt(&a.value),
+                fmt(&a.day),
+                fmt(&a.night)
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn print_minutecast(f: &MinuteForecast, json: bool) -> Result<()> {
+    if json {
+        return print_json(f);
+    }
+    let mut out = io::stdout().lock();
+    writeln!(out, "{}", f.summary.phrase)?;
+    for s in &f.summaries {
+        writeln!(
+            out,
+            "  min {:>3}-{:<3}  {}",
+            s.start_minute,
+            s.end_minute,
+            s.phrase()
+        )?;
+    }
     Ok(())
 }
 
@@ -122,17 +234,17 @@ fn scope(s: ScopeArgs) -> Scope {
     }
 }
 
-fn selector(s: &IndexSelectArgs) -> IndexSelector {
-    match (s.group, s.index) {
-        (Some(g), _) => IndexSelector::Group(g),
-        (None, Some(i)) => IndexSelector::Index(i),
-        (None, None) => IndexSelector::All,
+fn selector(group: Option<i32>, index: Option<i32>, grouped: bool) -> IndexSelector {
+    match (group, index, grouped) {
+        (Some(g), _, _) => IndexSelector::Group(g),
+        (None, Some(i), _) => IndexSelector::Index(i),
+        (None, None, true) => IndexSelector::Grouped,
+        (None, None, false) => IndexSelector::All,
     }
 }
 
 async fn run(cli: Cli) -> Result<ExitCode> {
     let g = &cli.global;
-    let default_lang = clima::client::DEFAULT_LANGUAGE;
     match cli.command {
         Command::Cache(CacheCmd::Clear) => {
             let removed = Cache::new(&g.cache_dir).clear()?;
@@ -142,12 +254,19 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             );
         }
 
-        Command::Report { cities, legacy_dir } => {
+        Command::Report {
+            cities,
+            legacy_dir,
+            with_current,
+            with_alarms,
+        } => {
             let countries = report::load_cities(&cities)?;
-            let client = build_client(g, "es-es", true)?;
+            let client = build_client(g, Some("es-es"), true)?;
             let opts = ReportOptions {
                 legacy_cache_root: (!g.no_cache).then_some(legacy_dir),
                 date: chrono::Utc::now(),
+                with_current,
+                with_alarms,
             };
             if g.json {
                 let mut all = Vec::new();
@@ -166,7 +285,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
         }
 
         Command::Locations(cmd) => {
-            let client = build_client(g, default_lang, g.metric)?;
+            let client = build_client(g, None, g.metric)?;
             let l = client.locations();
             match cmd {
                 LocationsCmd::Search {
@@ -252,7 +371,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
         }
 
         Command::Current(cmd) => {
-            let client = build_client(g, default_lang, g.metric)?;
+            let client = build_client(g, None, g.metric)?;
             let c = client.current();
             match cmd {
                 CurrentCmd::Get {
@@ -270,7 +389,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
         }
 
         Command::Forecast(cmd) => {
-            let client = build_client(g, default_lang, g.metric)?;
+            let client = build_client(g, None, g.metric)?;
             let f = client.forecasts();
             match cmd {
                 ForecastCmd::Daily {
@@ -287,32 +406,36 @@ async fn run(cli: Cli) -> Result<ExitCode> {
         }
 
         Command::Indices(cmd) => {
-            let client = build_client(g, default_lang, g.metric)?;
+            let client = build_client(g, None, g.metric)?;
             let i = client.indices();
             match cmd {
                 IndicesCmd::Daily {
                     location_key,
                     days,
-                    select,
+                    group,
+                    index,
+                    details,
                 } => print_json(
                     &i.for_location(
                         &location_key,
                         IndexRange::Daily(days),
-                        selector(&select),
-                        select.details,
+                        selector(group, index, false),
+                        details,
                     )
                     .await?,
                 )?,
                 IndicesCmd::Hourly {
                     location_key,
                     hours,
-                    select,
+                    index,
+                    grouped,
+                    details,
                 } => print_json(
                     &i.for_location(
                         &location_key,
                         IndexRange::Hourly(hours),
-                        selector(&select),
-                        select.details,
+                        selector(None, index, grouped),
+                        details,
                     )
                     .await?,
                 )?,
@@ -338,12 +461,40 @@ async fn run(cli: Cli) -> Result<ExitCode> {
         }
 
         Command::Translations(cmd) => {
-            let client = build_client(g, default_lang, g.metric)?;
+            let client = build_client(g, None, g.metric)?;
             let t = client.translations();
             match cmd {
                 TranslationsCmd::Groups => print_json(&t.groups().await?)?,
                 TranslationsCmd::Group { group_id } => print_json(&t.group(group_id).await?)?,
                 TranslationsCmd::Languages => print_json(&t.languages().await?)?,
+                TranslationsCmd::Language {
+                    code: Some(code), ..
+                } => {
+                    println!("{}", t.language_id(&code).await?)
+                }
+                TranslationsCmd::Language { id: Some(id), .. } => {
+                    println!("{}", t.language_code(id).await?)
+                }
+                TranslationsCmd::Language { .. } => {
+                    return Err(Error::InvalidInput("pass --code or --id".to_owned()))
+                }
+            }
+        }
+
+        Command::Alarms { location_key, days } => {
+            let client = build_client(g, None, g.metric)?;
+            print_alarms(&client.alarms().daily(&location_key, days).await?, g.json)?
+        }
+
+        Command::Minutecast(cmd) => {
+            let client = build_client(g, None, g.metric)?;
+            let m = client.minutecast();
+            match cmd {
+                MinutecastCmd::Forecast { at, details } => {
+                    print_minutecast(&m.forecast(at, details).await?, g.json)?
+                }
+                MinutecastCmd::Colors { simple: false } => print_json(&m.colors().await?)?,
+                MinutecastCmd::Colors { simple: true } => print_json(&m.simple_colors().await?)?,
             }
         }
     }

@@ -85,7 +85,7 @@ pub struct ClientBuilder {
     api_key: Option<String>,
     base_url: String,
     auth_scheme: AuthScheme,
-    language: String,
+    language: Option<String>,
     metric: bool,
     cache: Option<Cache>,
 }
@@ -96,7 +96,7 @@ impl Default for ClientBuilder {
             api_key: None,
             base_url: DEFAULT_BASE_URL.to_owned(),
             auth_scheme: AuthScheme::default(),
-            language: DEFAULT_LANGUAGE.to_owned(),
+            language: None,
             metric: false,
             cache: None,
         }
@@ -117,7 +117,7 @@ impl ClientBuilder {
         self
     }
     pub fn language(mut self, language: impl Into<String>) -> Self {
-        self.language = language.into();
+        self.language = Some(language.into());
         self
     }
     pub fn metric(mut self, metric: bool) -> Self {
@@ -170,7 +170,8 @@ impl ClientBuilder {
 pub struct AccuWeatherClient {
     http: reqwest::Client,
     base_url: String,
-    language: String,
+    /// `None` means the user did not choose one; endpoints use their own default.
+    language: Option<String>,
     metric: bool,
     cache: Option<Cache>,
 }
@@ -180,8 +181,14 @@ impl AccuWeatherClient {
         ClientBuilder::default()
     }
 
+    /// The language sent to endpoints: the configured one, or `en-us`.
     pub fn language(&self) -> &str {
-        &self.language
+        self.language.as_deref().unwrap_or(DEFAULT_LANGUAGE)
+    }
+
+    /// The language the user chose explicitly, if any.
+    pub fn explicit_language(&self) -> Option<&str> {
+        self.language.as_deref()
     }
 
     pub fn metric(&self) -> bool {
@@ -197,7 +204,7 @@ impl AccuWeatherClient {
     async fn get_body(&self, req: &Request) -> Result<String> {
         let mut query = req.query.clone();
         if req.language && !query.iter().any(|(k, _)| k == "language") {
-            query.push(("language".to_owned(), self.language.clone()));
+            query.push(("language".to_owned(), self.language().to_owned()));
         }
         if req.metric && !query.iter().any(|(k, _)| k == "metric") {
             query.push(("metric".to_owned(), self.metric.to_string()));

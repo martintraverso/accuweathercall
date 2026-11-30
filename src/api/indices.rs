@@ -2,7 +2,7 @@
 
 use crate::cache::ttl;
 use crate::client::{AccuWeatherClient, Request};
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::models::{Index, IndexGroup, IndexInfo};
 use crate::params::{IndexDays, IndexHours};
 
@@ -10,8 +10,12 @@ use crate::params::{IndexDays, IndexHours};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IndexSelector {
     All,
+    /// One index group (`/groups/{id}`). Daily only: hourly indices have no group path.
     Group(i32),
+    /// One index (`/{id}`).
     Index(i32),
+    /// All indices, grouped by related indices (`groups=true`). Hourly only.
+    Grouped,
 }
 
 /// The forecast range of a location index request.
@@ -31,20 +35,35 @@ impl Indices<'_> {
         range: IndexRange,
         selector: IndexSelector,
         details: bool,
-    ) -> Request {
+    ) -> Result<Request> {
         let base = match range {
             IndexRange::Daily(d) => format!("/indices/v1/daily/{d}day/{location_key}"),
             IndexRange::Hourly(h) => format!("/indices/v1/hourly/{h}hour/{location_key}"),
         };
-        let path = match selector {
-            IndexSelector::All => base,
-            IndexSelector::Group(g) => format!("{base}/groups/{g}"),
-            IndexSelector::Index(i) => format!("{base}/{i}"),
-        };
-        Request::new(path, ttl::indices()).flag("details", details)
+        let hourly = matches!(range, IndexRange::Hourly(_));
+        let (path, grouped) =
+            match selector {
+                IndexSelector::All => (base, false),
+                IndexSelector::Index(i) => (format!("{base}/{i}"), false),
+                IndexSelector::Group(g) if !hourly => (format!("{base}/groups/{g}"), false),
+                IndexSelector::Group(_) => return Err(Error::InvalidInput(
+                    "hourly indices cannot be filtered by group ID; use the grouped option instead"
+                        .to_owned(),
+                )),
+                IndexSelector::Grouped if hourly => (base, true),
+                IndexSelector::Grouped => {
+                    return Err(Error::InvalidInput(
+                        "the grouped option exists only for hourly indices".to_owned(),
+                    ))
+                }
+            };
+        Ok(Request::new(path, ttl::indices())
+            .flag("details", details)
+            .flag("groups", grouped))
     }
 
-    /// Index values for a location: all, one group, or one index, daily or hourly.
+    /// Index values for a location: all, one group, or one index, daily or hourly. Invalid
+    /// combinations (a group ID for hourly, `Grouped` for daily) fail before any request.
     pub async fn for_location(
         &self,
         location_key: &str,
@@ -52,14 +71,8 @@ impl Indices<'_> {
         selector: IndexSelector,
         details: bool,
     ) -> Result<Vec<Index>> {
-        self.client
-            .get_json(Self::location_request(
-                location_key,
-                range,
-                selector,
-                details,
-            ))
-            .await
+        let req = Self::location_request(location_key, range, selector, details)?;
+        self.client.get_json(req).await
     }
 
     /// `GET /indices/v1/daily`: metadata for every daily index.
@@ -122,6 +135,7 @@ mod tests {
     fn location_paths() {
         let p = |r, s| {
             Indices::location_request("1", r, s, false)
+                .unwrap()
                 .path()
                 .to_owned()
         };
@@ -140,5 +154,20 @@ mod tests {
             ),
             "/indices/v1/hourly/12hour/1/29"
         );
+        assert_eq!(
+            p(
+                IndexRange::Hourly(IndexHours::Twelve),
+                IndexSelector::Grouped
+            ),
+            "/indices/v1/hourly/12hour/1"
+        );
+    }
+
+    #[test]
+    fn invalid_combinations_are_rejected() {
+        let hourly = IndexRange::Hourly(IndexHours::One);
+        let daily = IndexRange::Daily(IndexDays::One);
+        assert!(Indices::location_request("1", hourly, IndexSelector::Group(1), false).is_err());
+        assert!(Indices::location_request("1", daily, IndexSelector::Grouped, false).is_err());
     }
 }

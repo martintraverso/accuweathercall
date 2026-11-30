@@ -362,6 +362,8 @@ fn report_setup() -> (Vec<Country>, ReportOptions, tempfile::TempDir) {
     let opts = ReportOptions {
         legacy_cache_root: Some(dir.path().to_path_buf()),
         date: Utc.with_ymd_and_hms(2026, 11, 30, 12, 0, 0).unwrap(),
+        with_current: false,
+        with_alarms: false,
     };
     (countries, opts, dir)
 }

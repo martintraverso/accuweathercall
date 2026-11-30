@@ -535,8 +535,9 @@ async fn translations_endpoints() {
 
     let (_s, c) = serve(get("/translations/v1/languages"), "languages.json").await;
     let langs = c.translations().languages().await.unwrap();
-    assert_eq!(langs[0].language_code.as_deref(), Some("en-us"));
-    assert_eq!(langs[0].iso_code.as_deref(), Some("en"));
+    assert_eq!(langs[0].id, 1);
+    assert_eq!(langs[0].iso.as_deref(), Some("en-us"));
+    assert_eq!(langs[0].microsoft_code.as_deref(), Some("en-us"));
 }
 
 // AC-P1-IDX-1
